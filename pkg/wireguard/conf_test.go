@@ -17,9 +17,104 @@ package wireguard
 import (
 	"net"
 	"testing"
+	"time"
 
 	"github.com/kylelemons/godebug/pretty"
+	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
+
+func TestConfEqualEndpoints(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*Conf, *wgtypes.Device)
+		equal  bool
+	}{
+		{
+			name:  "matching endpoint-less peer and later peer",
+			equal: true,
+		},
+		{
+			name: "later peer allowed IP mismatch",
+			mutate: func(_ *Conf, d *wgtypes.Device) {
+				d.Peers[1].AllowedIPs[0].IP = net.ParseIP("10.0.0.150").To4()
+			},
+		},
+		{
+			name: "endpoint-less peer keepalive mismatch",
+			mutate: func(_ *Conf, d *wgtypes.Device) {
+				d.Peers[0].PersistentKeepaliveInterval = 10 * time.Second
+			},
+		},
+		{
+			name: "endpoint-less peer preshared key mismatch",
+			mutate: func(_ *Conf, d *wgtypes.Device) {
+				d.Peers[0].PresharedKey = wgtypes.Key{4}
+			},
+		},
+		{
+			name: "desired endpoint missing",
+			mutate: func(_ *Conf, d *wgtypes.Device) {
+				d.Peers[0].Endpoint = &net.UDPAddr{IP: net.ParseIP("10.0.0.1"), Port: 51820}
+			},
+		},
+		{
+			name: "actual endpoint missing",
+			mutate: func(c *Conf, _ *wgtypes.Device) {
+				c.Peers[0].Endpoint = ParseEndpoint("10.0.0.1:51820")
+			},
+		},
+		{
+			name: "later peer endpoint mismatch",
+			mutate: func(_ *Conf, d *wgtypes.Device) {
+				d.Peers[1].Endpoint.Port++
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			port := 51820
+			key := wgtypes.Key{3}
+			c := &Conf{
+				Config: wgtypes.Config{ListenPort: &port, PrivateKey: &key},
+				Peers: []Peer{
+					{PeerConfig: wgtypes.PeerConfig{PublicKey: wgtypes.Key{1}}},
+					{
+						PeerConfig: wgtypes.PeerConfig{
+							PublicKey: wgtypes.Key{2},
+							AllowedIPs: []net.IPNet{
+								{IP: net.ParseIP("10.0.0.161").To4(), Mask: net.CIDRMask(32, 32)},
+							},
+						},
+						Endpoint: ParseEndpoint("10.0.0.150:51820"),
+					},
+				},
+			}
+			d := &wgtypes.Device{
+				ListenPort: port,
+				PrivateKey: key,
+				Peers: []wgtypes.Peer{
+					{PublicKey: wgtypes.Key{1}},
+					{
+						PublicKey: wgtypes.Key{2},
+						AllowedIPs: []net.IPNet{
+							{IP: net.ParseIP("10.0.0.161").To4(), Mask: net.CIDRMask(32, 32)},
+						},
+						Endpoint: &net.UDPAddr{IP: net.ParseIP("10.0.0.150"), Port: 51820},
+					},
+				},
+			}
+			if tc.mutate != nil {
+				tc.mutate(c, d)
+			}
+			equal, diff := c.Equal(d)
+			if equal != tc.equal {
+				t.Fatalf("Conf.Equal(): expected=%v got=%v diff=%q", tc.equal, equal, diff)
+			}
+			if !equal && diff == "" {
+				t.Fatal("Conf.Equal(): missing mismatch reason")
+			}
+		})
+	}
+}
 
 func TestNewEndpoint(t *testing.T) {
 	for i, tc := range []struct {

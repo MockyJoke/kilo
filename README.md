@@ -11,6 +11,16 @@ Kilo is a multi-cloud network overlay built on WireGuard and designed for Kubern
 
 ## Overview
 
+### Endpoint comparison fix image
+
+The `fix/wireguard-endpoint-comparison` branch is based on upstream commit
+`d09d28465aa2307899d80eaaa8c2dd55d4fc5247`, used by the installed `squat/kilo:0.7.0` image.
+It fixes configuration comparisons stopping early when both endpoints of a peer are absent.
+The [publication workflow](./.github/workflows/endpoint-fix.yaml) runs regression tests,
+smoke-tests the container binaries, and publishes
+`ghcr.io/mockyjoke/kilo:0.7.0-d09d284-fix-endpoint-comparison`
+for Linux amd64, arm64, and arm/v7. It does not update `latest` or deploy to a cluster.
+
 Kilo connects nodes in a cluster by providing an encrypted layer 3 network that can span across data centers and public clouds.
 The Pod network created by Kilo is always fully connected, even when the nodes are in different networks or behind NAT.
 By allowing pools of nodes in different locations to communicate securely, Kilo enables the operation of multi-cloud clusters.
